@@ -102,7 +102,7 @@ The new method is very sensitive to bit glitches, which have to be filtered out 
 The deglitch filter _must_ be implemented asymmetrical in this case, because RTL-SDR produces more "0" bits than "1" bits on it's output.
 The latter seems more to be a hardware feature rather than a bug.
 
-Run length algorithm is running in parallel (and is fully independant) to the time2 method. You will eventually get two
+Run length algorithm is running in parallel (and is fully independent) to the time2 method. You will eventually get two
 identical datagrams, where each has been decoded by its own methods. If you really want avoiding duplicates, then start
 rtl_wmbus with "-r 0" or "-t 0" argument to prevent executing of run length or time2 method respectively.
 You can play with arguments and check which method performs better for you. Please note, that both methods are active by default.
