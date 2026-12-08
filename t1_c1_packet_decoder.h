@@ -542,13 +542,17 @@ static bool check_calc_crc_wmbus(const uint8_t *data, size_t datalen)
                 datalen -= 18;
                 crc_ok = (crc1 == crc2);
             }
-            else
+            else if (datalen >= 2)
             {
                 crc1 = calc_crc_wmbus(data, datalen-2);
                 crc2 = (data[datalen-2] << 8) | (data[datalen-1]);
                 data += datalen;
                 datalen -= datalen;
                 crc_ok = (crc1 == crc2);
+            }
+            else
+            {
+                crc_ok = false;
             }
         }
     }
@@ -573,13 +577,17 @@ static bool check_calc_crc_wmbus_b_frame_type(const uint8_t *data, size_t datale
             datalen -= 128;
             crc_ok = (crc1 == crc2);
         }
-        else
+        else if (datalen >= 2)
         {
             crc1 = calc_crc_wmbus(data, datalen-2);
             crc2 = (data[datalen-2] << 8) | (data[datalen-1]);
             data += datalen;
             datalen -= datalen;
             crc_ok = (crc1 == crc2);
+        }
+        else
+        {
+            crc_ok = false;
         }
     }
 
@@ -626,7 +634,7 @@ static unsigned cook_pkt(uint8_t *data, unsigned datalen)
                 data += 18;
                 datalen -= 18;
             }
-            else
+            else if (datalen >= 2)
             {
                 memmove(dst, data, datalen-2);
 
@@ -635,6 +643,10 @@ static unsigned cook_pkt(uint8_t *data, unsigned datalen)
 
                 data += datalen;
                 datalen -= datalen;
+            }
+            else
+            {
+                break;
             }
         }
     }
@@ -668,7 +680,7 @@ static unsigned cook_pkt_b_frame_type(uint8_t *data, unsigned datalen)
 
                 *L = *L - 2;
             }
-            else
+            else if (datalen >= 2)
             {
                 memmove(dst, data, datalen-2);
 
@@ -679,6 +691,10 @@ static unsigned cook_pkt_b_frame_type(uint8_t *data, unsigned datalen)
                 datalen -= datalen;
 
                 *L = *L - 2;
+            }
+            else
+            {
+                break;
             }
         }
     }
