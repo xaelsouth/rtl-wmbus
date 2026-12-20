@@ -244,29 +244,20 @@ static void s1_packet_decoder(unsigned bit, unsigned rssi, struct s1_packet_deco
     {
         decoder->crc_ok = check_calc_crc_wmbus(decoder->packet, decoder->L) ? 1 : 0;
 
-        if (!opts_show_used_algorithm) algorithm = "";
-        fprintf(stdout, "%s%s;%u;%u;%s;%u;%u;%08X;", algorithm, "S1",
-               decoder->crc_ok,
-               1,
-               decoder->timestamp,
-               decoder->packet_rssi,
-                rssi,
-                get_serial(decoder->packet));
-
-#if 0
-        fprintf(stdout, "0x");
-        for (size_t l = 0; l < decoder->L; l++) fprintf(stdout, "%02x", decoder->packet[l]);
-        fprintf(stdout, ";");
-#endif
-
-#if 1
+        struct rtl_wmbus_packet packet = {
+            .algorithm = algorithm,
+            .mode = "S1",
+            .crc_ok = decoder->crc_ok,
+            .err_3outof6 = 0,
+            .timestamp = decoder->timestamp,
+            .packet_rssi = decoder->packet_rssi,
+            .current_rssi = rssi,
+            .serial = get_serial(decoder->packet),
+            .data = decoder->packet,
+        };
         decoder->L = cook_pkt(decoder->packet, decoder->L);
-        fprintf(stdout, "0x");
-        for (size_t l = 0; l < decoder->L; l++) fprintf(stdout, "%02x", decoder->packet[l]);
-#endif
-
-        fprintf(stdout, "\n");
-        fflush(stdout);
+        packet.len = decoder->L;
+        packet_handler(packet_handler_ctx, &packet);
 
         reset_s1_packet_decoder(decoder);
     }

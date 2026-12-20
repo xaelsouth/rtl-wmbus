@@ -41,7 +41,10 @@
 #define WINDOWS_BUILD 0
 #endif
 
+#ifndef RTL_WMBUS_LIBRARY
 #include "build/version.h"
+#endif
+#include "rtl_wmbus.h"
 #include "rtlwmbus_settings.h"
 #include "fir.h"
 #include "iir.h"
@@ -49,6 +52,10 @@
 #include "moving_average_filter.h"
 #include "atan2.h"
 #include "rtl_wmbus_util.h"
+
+static rtl_wmbus_packet_handler packet_handler;
+static void *packet_handler_ctx;
+
 #include "t1_c1_packet_decoder.h"
 #include "s1_packet_decoder.h"
 
@@ -829,7 +836,7 @@ static int time2_algorithm_s1(unsigned bit, unsigned rssi, struct time2_algorith
 
 static int opts_run_length_algorithm_enabled = 1;
 static int opts_time2_algorithm_enabled = TIME2_ALGORITHM_ENABLED;
-static unsigned opts_decimation_rate = 2u;
+static unsigned opts_decimation_rate = RTL_WMBUS_SAMPLE_RATE/800000u;
 static int opts_s1_t1_c1_simultaneously = 0;
 static int opts_accurate_atan = 1;
 // T1/C1: the DC offset is the mean of the last 16 symbols (the sync word is balanced); it is held for the payload once the sync word is found.
@@ -844,6 +851,7 @@ static const unsigned opts_CLOCK_LOCK_THRESHOLD_T1_C1 = 2; // Is not implemented
 static const unsigned opts_CLOCK_LOCK_THRESHOLD_S1 = 2; // Is not implemented as option yet.
 
 
+#ifndef RTL_WMBUS_LIBRARY
 static void print_usage(const char *program_name)
 {
     fprintf(stdout, "rtl_wmbus: " VERSION "\n\n");
@@ -954,6 +962,7 @@ static void process_options(int argc, char *argv[])
         }
     }
 }
+#endif /* RTL_WMBUS_LIBRARY */
 
 static float *LUT_FREQUENCY_TRANSLATION_PLUS_COSINE = NULL;
 static float *LUT_FREQUENCY_TRANSLATION_PLUS_SINE = NULL;
@@ -1262,8 +1271,10 @@ static int sample_rate_kHz(void)
     return opts_decimation_rate*800; // Sample rate [kHz] as a multiple of 800 kHz.
 }
 
-static void rtl_wmbus_reset(void)
+void rtl_wmbus_reset(int enable_t1_c1, int enable_s1)
 {
+    opts_t1_c1_processing_enabled = enable_t1_c1;
+    opts_s1_processing_enabled = enable_s1;
     time2_algorithm_t1_c1_reset(&t2_algo_t1_c1);
     time2_algorithm_s1_reset(&t2_algo_s1);
     runlength_algorithm_reset_t1_c1(&rl_algo_t1_c1);
@@ -1271,8 +1282,11 @@ static void rtl_wmbus_reset(void)
     decimation_rate_index = 0;
 }
 
-static void rtl_wmbus_process(const uint8_t *samples, size_t len)
+void rtl_wmbus_process(const uint8_t *samples, size_t len, rtl_wmbus_packet_handler handler, void *ctx)
 {
+    packet_handler = handler;
+    packet_handler_ctx = ctx;
+
     const int fs_kHz = sample_rate_kHz();
     float i_t1_c1, q_t1_c1;
     float i_s1, q_s1;
@@ -1337,6 +1351,23 @@ static void rtl_wmbus_process(const uint8_t *samples, size_t len)
     }
 }
 
+#ifndef RTL_WMBUS_LIBRARY
+static void print_packet(void *ctx, const struct rtl_wmbus_packet *packet)
+{
+    (void)ctx;
+
+    fprintf(stdout, "%s%s;%u;%u;%s;%u;%u;%08X;0x", opts_show_used_algorithm ? packet->algorithm : "", packet->mode,
+            packet->crc_ok,
+            packet->err_3outof6^1,
+            packet->timestamp,
+            packet->packet_rssi,
+            packet->current_rssi,
+            packet->serial);
+    for (size_t l = 0; l < packet->len; l++) fprintf(stdout, "%02x", packet->data[l]);
+    fprintf(stdout, "\n");
+    fflush(stdout);
+}
+
 int main(int argc, char *argv[])
 {
     #if WINDOWS_BUILD == 1
@@ -1370,7 +1401,7 @@ int main(int argc, char *argv[])
 #endif
 
     __attribute__((__aligned__(16))) uint8_t samples[4096];
-    rtl_wmbus_reset();
+    rtl_wmbus_reset(opts_t1_c1_processing_enabled, opts_s1_processing_enabled);
 
     FILE *input = stdin;
     //input = fopen("samples/samples2.bin", "rb");
@@ -1407,7 +1438,7 @@ int main(int argc, char *argv[])
             break;
         }
 
-        rtl_wmbus_process(samples, sizeof(samples));
+        rtl_wmbus_process(samples, sizeof(samples), print_packet, NULL);
     }
 
     if (opts_check_flow)
@@ -1424,3 +1455,4 @@ int main(int argc, char *argv[])
     free(LUT_FREQUENCY_TRANSLATION_PLUS_SINE);
     return EXIT_SUCCESS;
 }
+#endif /* RTL_WMBUS_LIBRARY */

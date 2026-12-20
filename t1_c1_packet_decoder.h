@@ -252,8 +252,6 @@ struct t1_c1_packet_decoder_work
     unsigned has_soft;                  // soft values are valid
 };
 
-extern int opts_show_used_algorithm;
-
 /* 0: hard decision 3-of-6 decoding, 1: soft decision 3-of-6 decoding. */
 extern int opts_soft_3outof6;
 
@@ -719,22 +717,17 @@ static void t1_c1_packet_decoder(unsigned bit, float soft, int has_soft, unsigne
             decoder->crc_ok = check_calc_crc_wmbus(decoder->packet, decoder->L) ? 1 : 0;
         }
 
-        if (!opts_show_used_algorithm) algorithm = "";
-        fprintf(stdout, "%s%s;%u;%u;%s;%u;%u;%08X;", algorithm, decoder->c1_packet ? "C1": "T1",
-               decoder->crc_ok,
-               decoder->err_3outof^1,
-               decoder->timestamp,
-               decoder->packet_rssi,
-                rssi,
-                get_serial(decoder->packet));
-
-#if 0
-        fprintf(stdout, "0x");
-        for (size_t l = 0; l < decoder->L; l++) fprintf(stdout, "%02x", decoder->packet[l]);
-        fprintf(stdout, ";");
-#endif
-
-#if 1
+        struct rtl_wmbus_packet packet = {
+            .algorithm = algorithm,
+            .mode = decoder->c1_packet ? "C1" : "T1",
+            .crc_ok = decoder->crc_ok,
+            .err_3outof6 = decoder->err_3outof,
+            .timestamp = decoder->timestamp,
+            .packet_rssi = decoder->packet_rssi,
+            .current_rssi = rssi,
+            .serial = get_serial(decoder->packet),
+            .data = decoder->packet,
+        };
         if (decoder->b_frame_type)
         {
             decoder->L = cook_pkt_b_frame_type(decoder->packet, decoder->L);
@@ -743,12 +736,8 @@ static void t1_c1_packet_decoder(unsigned bit, float soft, int has_soft, unsigne
         {
             decoder->L = cook_pkt(decoder->packet, decoder->L);
         }
-        fprintf(stdout, "0x");
-        for (size_t l = 0; l < decoder->L; l++) fprintf(stdout, "%02x", decoder->packet[l]);
-#endif
-
-        fprintf(stdout, "\n");
-        fflush(stdout);
+        packet.len = decoder->L;
+        packet_handler(packet_handler_ctx, &packet);
 
         reset_t1_c1_packet_decoder(decoder);
     }
