@@ -1251,6 +1251,92 @@ void s1_signal_chain_empty(float i_s1, float q_s1,
 {
 }
 
+static struct time2_algorithm_t1_c1 t2_algo_t1_c1;
+static struct time2_algorithm_s1 t2_algo_s1;
+static struct runlength_algorithm_t1_c1 rl_algo_t1_c1;
+static struct runlength_algorithm_s1 rl_algo_s1;
+static unsigned decimation_rate_index = 0;
+
+static int sample_rate_kHz(void)
+{
+    return opts_decimation_rate*800; // Sample rate [kHz] as a multiple of 800 kHz.
+}
+
+static void rtl_wmbus_reset(void)
+{
+    time2_algorithm_t1_c1_reset(&t2_algo_t1_c1);
+    time2_algorithm_s1_reset(&t2_algo_s1);
+    runlength_algorithm_reset_t1_c1(&rl_algo_t1_c1);
+    runlength_algorithm_reset_s1(&rl_algo_s1);
+    decimation_rate_index = 0;
+}
+
+static void rtl_wmbus_process(const uint8_t *samples, size_t len)
+{
+    const int fs_kHz = sample_rate_kHz();
+    float i_t1_c1, q_t1_c1;
+    float i_s1, q_s1;
+
+    t1_c1_signal_chain_prototype process_t1_c1_chain = opts_t1_c1_processing_enabled ? t1_c1_signal_chain: t1_c1_signal_chain_empty;
+    s1_signal_chain_prototype process_s1_chain = opts_s1_processing_enabled ? s1_signal_chain : s1_signal_chain_empty;
+
+    float (*polar_discriminator_t1_c1_function)(float i, float q) = opts_accurate_atan ? polar_discriminator_t1_c1 : polar_discriminator_t1_c1_inaccurate;
+    float (*polar_discriminator_s1_function)(float i, float q) = opts_accurate_atan ? polar_discriminator_s1 : polar_discriminator_s1_inaccurate;
+
+    for (size_t k = 0; k + 1 < len; k += 2)   // +2 : i and q interleaved
+    {
+        const float i_unfilt = ((float)(samples[k])     - 127.5f);
+        const float q_unfilt = ((float)(samples[k + 1]) - 127.5f);
+
+        // rtl_sdr -f 868.35M -s 2400000 - 2>/dev/null | build/rtl_wmbus -d 3
+        //shift_freq(&i_unfilt, &q_unfilt, 600, 2400);
+
+        float i_t1_c1_unfilt = i_unfilt;
+        float q_t1_c1_unfilt = q_unfilt;
+
+        float i_s1_unfilt = i_unfilt;
+        float q_s1_unfilt = q_unfilt;
+
+        if (opts_s1_t1_c1_simultaneously)
+        {
+            shift_freq_plus_minus325(&i_t1_c1_unfilt, &q_t1_c1_unfilt, &i_s1_unfilt, &q_s1_unfilt, fs_kHz);
+            //shift_freq_plus_minus325(&i_s1_unfilt, &q_s1_unfilt, &i_t1_c1_unfilt, &q_t1_c1_unfilt, fs_kHz); // Just to test T1/C1 at 869.275M.
+        }
+
+        // Low-Pass-Filtering before decimation is necessary, to ensure
+        // that i and q signals don't contain frequencies above new sample
+        // rate. Moving average can be viewed as a low pass filter.
+        mavgi_update(i_t1_c1_unfilt, &moving_average_t1_c1[0]);
+        mavgi_update(q_t1_c1_unfilt, &moving_average_t1_c1[1]);
+
+        #if 0
+        equalizer_complex_t1_c1(&i_t1_c1, &q_t1_c1);
+        #endif
+
+        // Low-Pass-Filtering before decimation is necessary, to ensure
+        // that i and q signals don't contain frequencies above new sample
+        // rate. Moving average can be viewed as a low pass filter.
+        mavgi_update(i_s1_unfilt, &moving_average_s1[0]);
+        mavgi_update(q_s1_unfilt, &moving_average_s1[1]);
+
+        #if 0
+        equalizer_complex_s1(&i_s1, &q_s1); // FIXME: Function does not exist.
+        #endif
+
+        ++decimation_rate_index;
+        if (decimation_rate_index < opts_decimation_rate) continue;
+        decimation_rate_index = 0;
+
+        i_t1_c1 = mavgi(&moving_average_t1_c1[0]);
+        q_t1_c1 = mavgi(&moving_average_t1_c1[1]);
+        i_s1 = mavgi(&moving_average_s1[0]);
+        q_s1 = mavgi(&moving_average_s1[1]);
+
+        process_t1_c1_chain(i_t1_c1, q_t1_c1, &t2_algo_t1_c1, &rl_algo_t1_c1, polar_discriminator_t1_c1_function);
+        process_s1_chain(i_s1, q_s1, &t2_algo_s1, &rl_algo_s1, polar_discriminator_s1_function);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     #if WINDOWS_BUILD == 1
@@ -1284,30 +1370,7 @@ int main(int argc, char *argv[])
 #endif
 
     __attribute__((__aligned__(16))) uint8_t samples[4096];
-    const int fs_kHz = opts_decimation_rate*800; // Sample rate [kHz] as a multiple of 800 kHz.
-    float i_t1_c1, q_t1_c1;
-    float i_s1, q_s1;
-
-
-    unsigned decimation_rate_index = 0;
-
-    struct time2_algorithm_t1_c1 t2_algo_t1_c1;
-    time2_algorithm_t1_c1_reset(&t2_algo_t1_c1);
-
-    struct time2_algorithm_s1 t2_algo_s1;
-    time2_algorithm_s1_reset(&t2_algo_s1);
-
-    struct runlength_algorithm_t1_c1 rl_algo_t1_c1;
-    runlength_algorithm_reset_t1_c1(&rl_algo_t1_c1);
-
-    struct runlength_algorithm_s1 rl_algo_s1;
-    runlength_algorithm_reset_s1(&rl_algo_s1);
-
-    t1_c1_signal_chain_prototype process_t1_c1_chain = opts_t1_c1_processing_enabled ? t1_c1_signal_chain: t1_c1_signal_chain_empty;
-    s1_signal_chain_prototype process_s1_chain = opts_s1_processing_enabled ? s1_signal_chain : s1_signal_chain_empty;
-
-    float (*polar_discriminator_t1_c1_function)(float i, float q) = opts_accurate_atan ? polar_discriminator_t1_c1 : polar_discriminator_t1_c1_inaccurate;
-    float (*polar_discriminator_s1_function)(float i, float q) = opts_accurate_atan ? polar_discriminator_s1 : polar_discriminator_s1_inaccurate;
+    rtl_wmbus_reset();
 
     FILE *input = stdin;
     //input = fopen("samples/samples2.bin", "rb");
@@ -1330,7 +1393,7 @@ int main(int argc, char *argv[])
     //bits_out = fopen("bits.bin", "wb");
     //rawbits_out = fopen("rawbits.bin", "wb");
 
-    setup_lookup_tables_for_frequency_translation(fs_kHz);
+    setup_lookup_tables_for_frequency_translation(sample_rate_kHz());
 
     while (!feof(input))
     {
@@ -1344,58 +1407,7 @@ int main(int argc, char *argv[])
             break;
         }
 
-        for (size_t k = 0; k < sizeof(samples)/sizeof(samples[0]); k += 2)   // +2 : i and q interleaved
-        {
-            const float i_unfilt = ((float)(samples[k])     - 127.5f);
-            const float q_unfilt = ((float)(samples[k + 1]) - 127.5f);
-
-            // rtl_sdr -f 868.35M -s 2400000 - 2>/dev/null | build/rtl_wmbus -d 3
-            //shift_freq(&i_unfilt, &q_unfilt, 600, 2400);
-
-            float i_t1_c1_unfilt = i_unfilt;
-            float q_t1_c1_unfilt = q_unfilt;
-
-            float i_s1_unfilt = i_unfilt;
-            float q_s1_unfilt = q_unfilt;
-
-            if (opts_s1_t1_c1_simultaneously)
-            {
-                shift_freq_plus_minus325(&i_t1_c1_unfilt, &q_t1_c1_unfilt, &i_s1_unfilt, &q_s1_unfilt, fs_kHz);
-                //shift_freq_plus_minus325(&i_s1_unfilt, &q_s1_unfilt, &i_t1_c1_unfilt, &q_t1_c1_unfilt, fs_kHz); // Just to test T1/C1 at 869.275M.
-            }
-
-            // Low-Pass-Filtering before decimation is necessary, to ensure
-            // that i and q signals don't contain frequencies above new sample
-            // rate. Moving average can be viewed as a low pass filter.
-            mavgi_update(i_t1_c1_unfilt, &moving_average_t1_c1[0]);
-            mavgi_update(q_t1_c1_unfilt, &moving_average_t1_c1[1]);
-
-            #if 0
-            equalizer_complex_t1_c1(&i_t1_c1, &q_t1_c1);
-            #endif
-
-            // Low-Pass-Filtering before decimation is necessary, to ensure
-            // that i and q signals don't contain frequencies above new sample
-            // rate. Moving average can be viewed as a low pass filter.
-            mavgi_update(i_s1_unfilt, &moving_average_s1[0]);
-            mavgi_update(q_s1_unfilt, &moving_average_s1[1]);
-
-            #if 0
-            equalizer_complex_s1(&i_s1, &q_s1); // FIXME: Function does not exist.
-            #endif
-
-            ++decimation_rate_index;
-            if (decimation_rate_index < opts_decimation_rate) continue;
-            decimation_rate_index = 0;
-
-            i_t1_c1 = mavgi(&moving_average_t1_c1[0]);
-            q_t1_c1 = mavgi(&moving_average_t1_c1[1]);
-            i_s1 = mavgi(&moving_average_s1[0]);
-            q_s1 = mavgi(&moving_average_s1[1]);
-
-            process_t1_c1_chain(i_t1_c1, q_t1_c1, &t2_algo_t1_c1, &rl_algo_t1_c1, polar_discriminator_t1_c1_function);
-            process_s1_chain(i_s1, q_s1, &t2_algo_s1, &rl_algo_s1, polar_discriminator_s1_function);
-        }
+        rtl_wmbus_process(samples, sizeof(samples));
     }
 
     if (opts_check_flow)
