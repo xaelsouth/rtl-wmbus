@@ -114,8 +114,8 @@ struct s1_packet_decoder_work
     unsigned L;
     unsigned mode;
     unsigned byte;
-    __attribute__((__aligned__(16))) uint8_t packet[290]; // max. packet length with L- and all CRC-Fields
-    char timestamp[64];
+    __attribute__((__aligned__(16))) uint8_t packet[WMBUS_PACKET_MAX_SIZE];
+    __attribute__((__aligned__(16))) char timestamp[64];
 };
 
 static int in_rx_s1_packet_decoder(struct s1_packet_decoder_work *decoder)

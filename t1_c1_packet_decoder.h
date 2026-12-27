@@ -244,8 +244,8 @@ struct t1_c1_packet_decoder_work
     unsigned L;
     unsigned mode;
     unsigned byte;
-    __attribute__((__aligned__(16))) uint8_t packet[290]; // max. packet length with L- and all CRC-Fields
-    char timestamp[64];
+    __attribute__((__aligned__(16))) uint8_t packet[WMBUS_PACKET_MAX_SIZE];
+    __attribute__((__aligned__(16))) char timestamp[64];
 
     /* Everything below is not cleared by reset_t1_c1_packet_decoder(). */
     float soft[6];                      // soft values of the last 6 chips, oldest first

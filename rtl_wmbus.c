@@ -413,34 +413,6 @@ static inline float polar_discriminator_s1_inaccurate(float i, float q)
     return delta_phi_imag;
 }
 
-/** @brief Sparse Ones runs in time proportional to the number
- *         of 1 bits.
- *
- *   From: http://gurmeet.net/puzzles/fast-bit-counting-routines
- */
-static inline unsigned count_set_bits_sparse_one(uint32_t n)
-{
-    unsigned count = 0;
-
-    while (n)
-    {
-        count++;
-        n &= (n - 1) ; // set rightmost 1 bit in n to 0
-    }
-
-    return count;
-}
-
-
-static inline unsigned count_set_bits(uint32_t n)
-{
-#if defined(__i386__) || defined(__arm__)
-    return __builtin_popcount(n);
-#else
-    return count_set_bits_sparse_one(n);
-#endif
-}
-
 
 struct runlength_algorithm_s1
 {
