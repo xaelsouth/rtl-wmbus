@@ -1,5 +1,5 @@
 /*-
- * Copyright (c) 2024 <xael.south@yandex.com>
+ * Copyright (c) 2017-2026 <xael.south@yandex.com>
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -50,6 +50,7 @@
 #include "rtl_wmbus_util.h"
 #include "t1_c1_packet_decoder.h"
 #include "s1_packet_decoder.h"
+#include "n1_packet_decoder.h"
 
 #if WINDOWS_BUILD == 1
 #define CHECK_FLOW 0
@@ -673,6 +674,7 @@ int opts_soft_3outof6 = 1;
 static int opts_t1_c1_processing_enabled = 1;
 static int opts_s1_processing_enabled = 1;
 static int opts_check_flow = 0;
+static int opts_mode_n_center_hz = 0;       // > 0: receive mode N instead of T1/C1 and S1
 static const unsigned opts_CLOCK_LOCK_THRESHOLD_T1_C1 = 2; // Is not implemented as option yet.
 static const unsigned opts_CLOCK_LOCK_THRESHOLD_S1 = 2; // Is not implemented as option yet.
 
@@ -692,6 +694,7 @@ static void print_usage(const char *program_name)
     fprintf(stdout, "\t-s receive S1 and T1/C1 datagrams simultaneously. rtl_sdr _MUST_ be set to 868.625MHz (-f 868.625M)\n");
     fprintf(stdout, "\t-p [T,S] to disable processing T1/C1 or S1 mode\n");
     fprintf(stdout, "\t-f exit if incoming data stalled for 5 seconds\n");
+    fprintf(stdout, "\t-N freq receive mode N (169 MHz) channels a-f; freq is the rtl_sdr center frequency, a multiple of 6.25 kHz, e.g. -N 169.5M\n");
     fprintf(stdout, "\t-h print this help\n");
 }
 
@@ -701,19 +704,40 @@ static void print_version(void)
     fprintf(stdout, COMMIT "\n");
 }
 
+/* Parse a frequency with an optional k, M or G suffix, rounded to whole Hz.
+   Returns 0 on error. */
+static int parse_hz(const char *str)
+{
+    char *end = NULL;
+    double v = strtod(str, &end);
+    if (end == str) return 0;
+    if (*end == 'k' || *end == 'K') { v *= 1e3; end++; }
+    else if (*end == 'M' || *end == 'm') { v *= 1e6; end++; }
+    else if (*end == 'G' || *end == 'g') { v *= 1e9; end++; }
+    return (*end == '\0' && v >= 1. && v < 2147483647.) ? (int)lround(v) : 0;
+}
+
 static void process_options(int argc, char *argv[])
 {
     int option;
 
-    static const struct option long_options[] = {{"no-dc-offset", no_argument, NULL, 'n'}, {NULL, 0, NULL, 0}};
+    static const struct option long_options[] = {{"no-dc-offset", no_argument, NULL, 256}, {NULL, 0, NULL, 0}};
 
-    while ((option = getopt_long(argc, argv, "fac:d:p:r:vVst:", long_options, NULL)) != -1)
+    while ((option = getopt_long(argc, argv, "fac:d:p:r:vVst:N:", long_options, NULL)) != -1)
     {
         switch (option)
         {
-        case 'n':
+        case 256:
           opts_remove_dc_offset = 0;
           break;
+        case 'N':
+            opts_mode_n_center_hz = parse_hz(optarg);
+            if (opts_mode_n_center_hz <= 0)
+            {
+                print_usage(argv[0]);
+                exit(EXIT_FAILURE);
+            }
+            break;
         case 'f':
             opts_check_flow = 1;
 #if CHECK_FLOW == 0
@@ -1174,6 +1198,40 @@ int main(int argc, char *argv[])
 
     setup_lookup_tables_for_frequency_translation(fs_kHz);
 
+    /* Mode N: one receive path per channel, fed with raw samples. Channels a to f (2-FSK);
+       channel g (19.2 kb/s, 4-GFSK) is not supported. */
+    static const struct { const char *name; int freq_hz; float bitrate; } N_CHANNELS[] =
+    {
+        { "Na", 169406250, N_BITRATE_4K8 },
+        { "Nb", 169418750, N_BITRATE_4K8 },
+        { "Nc", 169431250, N_BITRATE_2K4 },
+        { "Nd", 169443750, N_BITRATE_2K4 },
+        { "Ne", 169456250, N_BITRATE_4K8 },
+        { "Nf", 169468750, N_BITRATE_4K8 },
+    };
+    enum { N_CHANNEL_COUNT = sizeof(N_CHANNELS)/sizeof(N_CHANNELS[0]) };
+    const int mode_n = opts_mode_n_center_hz > 0;
+    struct n_channel n_channels[N_CHANNEL_COUNT] = {0};
+    if (mode_n)
+    {
+        for (unsigned c = 0; c < N_CHANNEL_COUNT; c++)
+        {
+            const int offset_hz = N_CHANNELS[c].freq_hz - opts_mode_n_center_hz;
+            const int err = n_channel_init(&n_channels[c], N_CHANNELS[c].name, (unsigned)fs_kHz, offset_hz, N_CHANNELS[c].bitrate);
+            if (err == -2)
+            {
+                fprintf(stderr, "rtl_wmbus: the -N frequency must be a multiple of 6.25 kHz, e.g. 169.5M or 169.4375M.\n");
+                return EXIT_FAILURE;
+            }
+            if (err == -1)
+            {
+                fprintf(stderr, "rtl_wmbus: channel %s (%d Hz) is outside the input band of %d kHz centered at %d Hz.\n",
+                        N_CHANNELS[c].name, N_CHANNELS[c].freq_hz, fs_kHz, opts_mode_n_center_hz);
+                return EXIT_FAILURE;
+            }
+        }
+    }
+
     while (!feof(input))
     {
         if (opts_check_flow) START_ALARM();
@@ -1186,57 +1244,70 @@ int main(int argc, char *argv[])
             break;
         }
 
-        for (size_t k = 0; k < sizeof(samples)/sizeof(samples[0]); k += 2)   // +2 : i and q interleaved
+        if (mode_n)
         {
-            const float i_unfilt = ((float)(samples[k])     - 127.5f);
-            const float q_unfilt = ((float)(samples[k + 1]) - 127.5f);
-
-            // rtl_sdr -f 868.35M -s 2400000 - 2>/dev/null | build/rtl_wmbus -d 3
-            //shift_freq(&i_unfilt, &q_unfilt, 600, 2400);
-
-            float i_t1_c1_unfilt = i_unfilt;
-            float q_t1_c1_unfilt = q_unfilt;
-
-            float i_s1_unfilt = i_unfilt;
-            float q_s1_unfilt = q_unfilt;
-
-            if (opts_s1_t1_c1_simultaneously)
+            for (size_t k = 0; k < sizeof(samples)/sizeof(samples[0]); k += 2)   // +2 : i and q interleaved
             {
-                shift_freq_plus_minus325(&i_t1_c1_unfilt, &q_t1_c1_unfilt, &i_s1_unfilt, &q_s1_unfilt, fs_kHz);
-                //shift_freq_plus_minus325(&i_s1_unfilt, &q_s1_unfilt, &i_t1_c1_unfilt, &q_t1_c1_unfilt, fs_kHz); // Just to test T1/C1 at 869.275M.
+                const float i_unfilt = ((float)(samples[k])     - 127.5f);
+                const float q_unfilt = ((float)(samples[k + 1]) - 127.5f);
+
+                for (unsigned c = 0; c < N_CHANNEL_COUNT; c++) n_channel_process(&n_channels[c], i_unfilt, q_unfilt);
             }
+        }
+        else
+        {
+            for (size_t k = 0; k < sizeof(samples)/sizeof(samples[0]); k += 2)   // +2 : i and q interleaved
+            {
+                const float i_unfilt = ((float)(samples[k])     - 127.5f);
+                const float q_unfilt = ((float)(samples[k + 1]) - 127.5f);
 
-            // Low-Pass-Filtering before decimation is necessary, to ensure
-            // that i and q signals don't contain frequencies above new sample
-            // rate. Moving average can be viewed as a low pass filter.
-            mavgi_update(i_t1_c1_unfilt, &moving_average_t1_c1[0]);
-            mavgi_update(q_t1_c1_unfilt, &moving_average_t1_c1[1]);
+                // rtl_sdr -f 868.35M -s 2400000 - 2>/dev/null | build/rtl_wmbus -d 3
+                //shift_freq(&i_unfilt, &q_unfilt, 600, 2400);
 
-            #if 0
-            equalizer_complex_t1_c1(&i_t1_c1, &q_t1_c1);
-            #endif
+                float i_t1_c1_unfilt = i_unfilt;
+                float q_t1_c1_unfilt = q_unfilt;
 
-            // Low-Pass-Filtering before decimation is necessary, to ensure
-            // that i and q signals don't contain frequencies above new sample
-            // rate. Moving average can be viewed as a low pass filter.
-            mavgi_update(i_s1_unfilt, &moving_average_s1[0]);
-            mavgi_update(q_s1_unfilt, &moving_average_s1[1]);
+                float i_s1_unfilt = i_unfilt;
+                float q_s1_unfilt = q_unfilt;
 
-            #if 0
-            equalizer_complex_s1(&i_s1, &q_s1); // FIXME: Function does not exist.
-            #endif
+                if (opts_s1_t1_c1_simultaneously)
+                {
+                    shift_freq_plus_minus325(&i_t1_c1_unfilt, &q_t1_c1_unfilt, &i_s1_unfilt, &q_s1_unfilt, fs_kHz);
+                    //shift_freq_plus_minus325(&i_s1_unfilt, &q_s1_unfilt, &i_t1_c1_unfilt, &q_t1_c1_unfilt, fs_kHz); // Just to test T1/C1 at 869.275M.
+                }
 
-            ++decimation_rate_index;
-            if (decimation_rate_index < opts_decimation_rate) continue;
-            decimation_rate_index = 0;
+                // Low-Pass-Filtering before decimation is necessary, to ensure
+                // that i and q signals don't contain frequencies above new sample
+                // rate. Moving average can be viewed as a low pass filter.
+                mavgi_update(i_t1_c1_unfilt, &moving_average_t1_c1[0]);
+                mavgi_update(q_t1_c1_unfilt, &moving_average_t1_c1[1]);
 
-            i_t1_c1 = mavgi(&moving_average_t1_c1[0]);
-            q_t1_c1 = mavgi(&moving_average_t1_c1[1]);
-            i_s1 = mavgi(&moving_average_s1[0]);
-            q_s1 = mavgi(&moving_average_s1[1]);
+                #if 0
+                equalizer_complex_t1_c1(&i_t1_c1, &q_t1_c1);
+                #endif
 
-            process_t1_c1_chain(i_t1_c1, q_t1_c1, &t2_algo_t1_c1, &rl_algo_t1_c1, polar_discriminator_t1_c1_function);
-            process_s1_chain(i_s1, q_s1, &t2_algo_s1, &rl_algo_s1, polar_discriminator_s1_function);
+                // Low-Pass-Filtering before decimation is necessary, to ensure
+                // that i and q signals don't contain frequencies above new sample
+                // rate. Moving average can be viewed as a low pass filter.
+                mavgi_update(i_s1_unfilt, &moving_average_s1[0]);
+                mavgi_update(q_s1_unfilt, &moving_average_s1[1]);
+
+                #if 0
+                equalizer_complex_s1(&i_s1, &q_s1); // FIXME: Function does not exist.
+                #endif
+
+                ++decimation_rate_index;
+                if (decimation_rate_index < opts_decimation_rate) continue;
+                decimation_rate_index = 0;
+
+                i_t1_c1 = mavgi(&moving_average_t1_c1[0]);
+                q_t1_c1 = mavgi(&moving_average_t1_c1[1]);
+                i_s1 = mavgi(&moving_average_s1[0]);
+                q_s1 = mavgi(&moving_average_s1[1]);
+
+                process_t1_c1_chain(i_t1_c1, q_t1_c1, &t2_algo_t1_c1, &rl_algo_t1_c1, polar_discriminator_t1_c1_function);
+                process_s1_chain(i_s1, q_s1, &t2_algo_s1, &rl_algo_s1, polar_discriminator_s1_function);
+            }
         }
     }
 
@@ -1252,5 +1323,6 @@ int main(int argc, char *argv[])
     if (demod_out2_s1 != NULL) fclose(demod_out2_s1);
     free(LUT_FREQUENCY_TRANSLATION_PLUS_COSINE);
     free(LUT_FREQUENCY_TRANSLATION_PLUS_SINE);
+    for (unsigned c = 0; c < N_CHANNEL_COUNT; c++) n_channel_free(&n_channels[c]);
     return EXIT_SUCCESS;
 }
