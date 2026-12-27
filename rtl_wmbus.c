@@ -685,7 +685,7 @@ static void print_usage(const char *program_name)
     fprintf(stdout, "\t-a accelerate (use an inaccurate atan version)\n");
     fprintf(stdout, "\t-r 0 to disable run length algorithm\n");
     fprintf(stdout, "\t-t 0 to disable time2 algorithm\n");
-    fprintf(stdout, "\t-d 2 set decimation rate to 2 (defaults to 2 if omitted)\n");
+    fprintf(stdout, "\t-d 2 set decimation rate to 2, i.e. sample rate d * 800 kHz, d = 1 to 64 (defaults to 2 if omitted)\n");
     fprintf(stdout, "\t-c 0|1 hard or soft decision 3-of-6 decoding for T1 (defaults to 1)\n");
     fprintf(stdout, "\t-v show used algorithm in the output\n");
     fprintf(stdout, "\t-V show version\n");
@@ -761,8 +761,17 @@ static void process_options(int argc, char *argv[])
             }
             break;
         case 'd':
-            opts_decimation_rate = strtoul(optarg, NULL, 10);
+        {
+            char *end = NULL;
+            const unsigned long d = strtoul(optarg, &end, 10);
+            if (end == optarg || *end != '\0' || optarg[0] == '-' || d < 1ul || d > 64ul)
+            {
+                print_usage(argv[0]);
+                exit(EXIT_FAILURE);
+            }
+            opts_decimation_rate = (unsigned)d;
             break;
+        }
         case 'c':
             opts_soft_3outof6 = (int)strtol(optarg, NULL, 10);
             if (opts_soft_3outof6 < 0 || opts_soft_3outof6 > 1)
