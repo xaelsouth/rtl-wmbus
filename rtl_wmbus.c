@@ -207,7 +207,7 @@ static inline float bp_iir_cheb1_800kHz_22kHz_30kHz_34kHz_42kHz(float sample)
 #undef GAIN
 }
 
-static inline float lp_fir_butter_800kHz_100kHz_160kHz(float sample)
+static inline float lp_fir_hamming_800kHz_100kHz_160kHz(float sample)
 {
 #define COEFFS 11
     static float b[COEFFS] = {-0.00456638213, -0.002571450348, 0.02689425925, 0.1141330398, 0.2264456422, 0.2793297826, 0.2264456422, 0.1141330398, 0.02689425925, -0.002571450348, -0.00456638213, };
@@ -219,7 +219,7 @@ static inline float lp_fir_butter_800kHz_100kHz_160kHz(float sample)
     return firf_mirrored(sample, &filter);
 }
 
-static inline float lp_fir_butter_800kHz_32kHz_36kHz(float sample)
+static inline float lp_fir_hamming_800kHz_32kHz_36kHz(float sample)
 {
 #define COEFFS 46
     static float b[COEFFS] = {-0.000649081282, -0.0009491938209, -0.001361601657, -0.001910785234, -0.002570133495, -0.003251218426, -0.003801634695, -0.004012672882, -0.003636803575, -0.002413585945, -0.0001013597693, 0.003488892085, 0.008461671287, 0.01481127545, 0.02240598045, 0.03098477999, 0.0401679839, 0.04948137286, 0.05839197924, 0.06635211627, 0.07284719662, 0.07744230649, 0.07982251613, 0.07982251613, 0.07744230649, 0.07284719662, 0.06635211627, 0.05839197924, 0.04948137286, 0.0401679839, 0.03098477999, 0.02240598045, 0.01481127545, 0.008461671287, 0.003488892085, -0.0001013597693, -0.002413585945, -0.003636803575, -0.004012672882, -0.003801634695, -0.003251218426, -0.002570133495, -0.001910785234, -0.001361601657, -0.0009491938209, -0.000649081282, };
@@ -903,7 +903,7 @@ void t1_c1_signal_chain(float i_t1_c1, float q_t1_c1,
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out);
 
     // Post-filtering to prevent bit errors because of signal jitter.
-    float delta_phi_t1_c1 = lp_fir_butter_800kHz_100kHz_160kHz(_delta_phi_t1_c1);
+    float delta_phi_t1_c1 = lp_fir_hamming_800kHz_100kHz_160kHz(_delta_phi_t1_c1);
     //float delta_phi_t1_c1 = equalizer_t1_c1(_delta_phi_t1_c1, _delta_phi_t1_c1 >= 0.f ? 1.f : -1.f);
     //int16_t demodulated_signal = (INT16_MAX-1)*delta_phi_t1_c1;
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out2_t1_c1);
@@ -1018,7 +1018,7 @@ void s1_signal_chain(float i_s1, float q_s1,
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out);
 
     // Post-filtering to prevent bit errors because of signal jitter.
-    float delta_phi_s1 = lp_fir_butter_800kHz_32kHz_36kHz(_delta_phi_s1);
+    float delta_phi_s1 = lp_fir_hamming_800kHz_32kHz_36kHz(_delta_phi_s1);
     //float delta_phi_s1 = equalizer_s1(_delta_phi_s1, _delta_phi_s1 >= 0.f ? 1.f : -1.f);
     //int16_t demodulated_signal = (INT16_MAX-1)*delta_phi_s1;
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out2_s1);
