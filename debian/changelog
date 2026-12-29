@@ -1,3 +1,11 @@
+rtl-wmbus (1.3.1-1) unstable; urgency=medium
+
+  * Add a LICENSE file (two-clause BSD, as in the source headers).
+  * README: copyright years 2017-2026, as in LICENSE.
+  * No changes to the program.
+
+ -- Xael South <xael.south@yandex.com>  Tue, 29 Dec 2026 19:43:29 +1300
+
 rtl-wmbus (1.3.0-1) unstable; urgency=medium
 
   * New upstream release.
