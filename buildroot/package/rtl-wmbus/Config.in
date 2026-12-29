@@ -1,0 +1,18 @@
+config BR2_PACKAGE_RTL_WMBUS
+	bool "rtl-wmbus"
+	depends on BR2_TOOLCHAIN_HAS_THREADS # librtlsdr
+	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_4_9 # librtlsdr
+	select BR2_PACKAGE_LIBRTLSDR # runtime, rtl_sdr
+	help
+	  Software defined receiver for Wireless M-Bus (EN 13757-4)
+	  with an RTL-SDR dongle: modes T1, C1 and S1 at 868 MHz and
+	  mode N at 169 MHz. rtl_wmbus reads I/Q samples from stdin;
+	  rtl_sdr from librtlsdr (selected) delivers them:
+
+	    rtl_sdr -f 868.95M -s 1600000 - | rtl_wmbus
+
+	  https://github.com/xaelsouth/rtl-wmbus
+
+comment "rtl-wmbus needs a toolchain w/ threads, gcc >= 4.9"
+	depends on !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_TOOLCHAIN_GCC_AT_LEAST_4_9

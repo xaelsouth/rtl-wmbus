@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_RTL_WMBUS_PATH/package/rtl-wmbus/Config.in"
