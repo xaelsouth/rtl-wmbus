@@ -93,18 +93,14 @@ static const unsigned ACCESS_CODE_S1_ERRORS = 0u; // 0 if no errors allowed
 
 
 /* deglitch_filter_t1_c1 has been calculated by a Python script as follows.
-   The filter is counting "1" among 7 bits and saying "1" if count("1") >= 3 else "0".
-   Notice here count("1") >= 3. (More intuitive in that case would be count("1") >= 3.5.)
-   That forces the filter to put more "1" than "0" on the output, because RTL-SDR streams
-   more "0" than "1" - i don't know why RTL-SDR do this.
-x = 'static const uint8_t deglitch_filter_t1_c1[128] = {'
-mod8 = 8
+   The filter counts "1" among the last 6 bits and says "1" if count("1") >= 3 else "0".
+   A majority would need count("1") >= 4; with >= 3 a tie gives "1". That forces the filter
+   to put more "1" than "0" on the output, because RTL-SDR streams more "0" than "1" -
+   I don't know why RTL-SDR does this.
+x = 'static const uint8_t deglitch_filter_t1_c1[64] = {'
 
-for i in range(2**7):
-    s = '{0:07b};'.format(i)
+for i in range(2**6):
     val = '1' if bin(i).count("1") >= 3 else '0'
-    print(s[0] + ";" + s[1] + ";" + s[2] + ";" + s[3] + ";" + s[4] + ";" + s[5] + ";" + s[6] + ";;%d;;%s" % (bin(i).count("1"), val))
-
     if i % 8 == 0: x += '\n\t'
     x += val + ','
 
@@ -112,7 +108,7 @@ x += '};\n'
 
 print(x)
 */
-static const uint8_t deglitch_filter_t1_c1[128] =
+static const uint8_t deglitch_filter_t1_c1[64] =
 {
     0,0,0,0,0,0,0,1,
     0,0,0,1,0,1,1,1,
@@ -121,14 +117,6 @@ static const uint8_t deglitch_filter_t1_c1[128] =
     0,0,0,1,0,1,1,1,
     0,1,1,1,1,1,1,1,
     0,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,
-    0,0,0,1,0,1,1,1,
-    0,1,1,1,1,1,1,1,
-    0,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,
-    0,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,
     1,1,1,1,1,1,1,1
 };
 
@@ -233,87 +221,6 @@ static inline float lp_fir_hamming_800kHz_32kHz_36kHz(float sample)
     return firf_mirrored(sample, &filter);
 }
 
-/* https://liquidsdr.org/blog/lms-equalizer/ */
-static inline void equalizer_complex_t1_c1(float *i, float *q)
-{
-    static const float mu = 0.05f;
-    static size_t buf_index = 0;
-
-#define COEFFS 21
-    static float complex w[COEFFS] = {
-        0.f, 0.f, 0.f, 0.f, 0.f,
-        0.f, 0.f, 0.f, 0.f, 0.f,
-        1.f,
-        0.f, 0.f, 0.f, 0.f, 0.f,
-        0.f, 0.f, 0.f, 0.f, 0.f,
-    };
-
-    static float complex b[COEFFS];
-
-    b[buf_index] = *i + *q * _Complex_I;
-    buf_index = (buf_index + 1) % COEFFS;
-
-    float complex r = 0.f;
-    for (int k = 0; k < COEFFS; k++)
-    {
-        r += b[(buf_index+k)%COEFFS] * conjf(w[k]);
-    }
-
-    const float complex e = (*q >= 0.f) ? (127.5f * _Complex_I) : (-127.5f * _Complex_I);
-    for (int k = 0; k < COEFFS; k++)
-    {
-        w[k] = w[k] - mu * conjf(e)*b[(buf_index+k)%COEFFS];
-    }
-#undef COEFFS
-
-    //fprintf(stdout, "%8.3f, %8.3f, %8.3f, %8.3f\n", *i, crealf(r), *q, cimagf(r));
-
-    *i = crealf(r);
-    *q = cimagf(r);
-}
-
-static inline float equalizer_t1_c1(const float sample, const float d)
-{
-    static const float mu = 0.05f;
-
-#define COEFFS 9
-    static float b[COEFFS] = { [COEFFS/2 + 1] = 1.f, };
-
-    static float hist[COEFFS];
-
-    static FIRF_FILTER filter = {.length = COEFFS, .b = b, .hist = hist};
-#undef COEFFS
-
-    const float r = firf(sample, &filter);
-
-    const float e = d - r;
-    const float mu_e = mu * e;
-    firf_lms(mu_e, &filter);
-
-    return r;
-}
-
-static inline float equalizer_s1(const float sample, const float d)
-{
-    static const float mu = 0.05f;
-
-#define COEFFS 19
-    static float b[COEFFS] = { [COEFFS/2 + 1] = 1.f, };
-
-    static float hist[COEFFS];
-
-    static FIRF_FILTER filter = {.length = COEFFS, .b = b, .hist = hist};
-#undef COEFFS
-
-    const float r = firf(sample, &filter);
-
-    const float e = d - r;
-    const float mu_e = mu * e;
-    firf_lms(mu_e, &filter);
-
-    return r;
-}
-
 static float rssi_filter_t1_c1(float sample)
 {
     static float old_sample;
@@ -338,12 +245,12 @@ static float rssi_filter_s1(float sample)
 
 static float s1_remove_dc_offset_demod(float x)
 {
-  static float x_old, y_old;
+    static float x_old, y_old;
 
-  y_old = (1.f + S1_DC_OFFSET_ALPHA)/2.f * (x - x_old) + S1_DC_OFFSET_ALPHA * y_old;
-  x_old = x;
+    y_old = (1.f + S1_DC_OFFSET_ALPHA)/2.f * (x - x_old) + S1_DC_OFFSET_ALPHA * y_old;
+    x_old = x;
 
-  return y_old;
+    return y_old;
 }
 
 
@@ -366,10 +273,9 @@ static inline float polar_discriminator_t1_c1(float i, float q)
 
 static inline float polar_discriminator_t1_c1_inaccurate(float i, float q)
 {
-    // We are going to use only complex part of the phase difference
-    // so avoid unnecesary computation of real part. The math behind:
-    // cargf = atan (delta_phi_imag / delta_phi_real) / pi;
-    // In the formula only the sign is of interest - we compute delta_phi_imag only.
+    // Only the sign of the phase difference is needed, and it is the sign of the
+    // imaginary part of s * conj(s_last): the angle is atan2(imag, real), which is
+    // positive exactly when imag > 0. So the real part and atan2 are skipped.
 
     static float i_last, q_last;
 
@@ -400,10 +306,9 @@ static inline float polar_discriminator_s1(float i, float q)
 
 static inline float polar_discriminator_s1_inaccurate(float i, float q)
 {
-    // We are going to use only complex part of the phase difference
-    // so avoid unnecesary computation of real part. The math behind:
-    // cargf = atan (delta_phi_imag / delta_phi_real) / pi;
-    // In the formula only the sign is of interest - we compute delta_phi_imag only.
+    // Only the sign of the phase difference is needed, and it is the sign of the
+    // imaginary part of s * conj(s_last): the angle is atan2(imag, real), which is
+    // positive exactly when imag > 0. So the real part and atan2 are skipped.
 
     static float i_last, q_last;
     const float delta_phi_imag = i_last*q - i*q_last;
@@ -452,7 +357,7 @@ static void runlength_algorithm_s1(unsigned raw_bit, unsigned rssi, struct runle
     else
     {
         // Get the current bit length expressed in samples as an
-        // average of two preceeding symbols.
+        // average of the two preceding symbols.
         const int samples_per_bit = (algo->samples_per_bit[0] + algo->samples_per_bit[1]) / 2;
 
         // Reset the state machine if the current bit length (in samples)
@@ -589,11 +494,11 @@ static void runlength_algorithm_t1_c1(unsigned raw_bit, unsigned rssi, struct ru
         #endif
 
         // Some kind of PI controller is implemented below: u[n] = u[n-1] + Kp * e[n] + Ki * sum(e[0..n]).
-        // Kp and Ki were found by experiment; e[n] := algo->run_length; u[[n] is the new bit length; u[n-1] is the last known bit length
+        // Kp and Ki were found by experiment; e[n] := algo->run_length; u[n] is the new bit length; u[n-1] is the last known bit length.
+        // With integer arithmetic: Kp = 1 / (PI_KP * num_of_bits_rx), Ki = 1 / (PI_KI * PI_KP * num_of_bits_rx).
         algo->cum_run_length_error += algo->run_length; // sum(e[0..n])
         #define PI_KP  32
         #define PI_KI  16
-        //algo->bit_length += (algo->run_length / PI_KP + algo->cum_run_length_error / PI_KI) / num_of_bits_rx;
         algo->bit_length += (algo->run_length + algo->cum_run_length_error / PI_KI) / (PI_KP * num_of_bits_rx);
         #undef PI_KI
         #undef PI_KP
@@ -666,8 +571,8 @@ static int opts_time2_algorithm_enabled = TIME2_ALGORITHM_ENABLED;
 static unsigned opts_decimation_rate = 2u;
 static int opts_s1_t1_c1_simultaneously = 0;
 static int opts_accurate_atan = 1;
-// T1/C1: the DC offset is the mean of the last 16 symbols (the sync word is balanced); it is held for the payload once the sync word is found.
-// S1: one-pole high-pass filter.
+// T1/C1 (time2): the DC offset is the mean of the last 16 symbols (the sync word is balanced); it is held for the payload once the sync word is found.
+// S1 (time2): the same with the last 24 symbols. S1 run length algorithm: one-pole high-pass filter.
 static int opts_remove_dc_offset = 1;
 int opts_show_used_algorithm = 0;
 int opts_soft_3outof6 = 1;
@@ -728,8 +633,8 @@ static void process_options(int argc, char *argv[])
         switch (option)
         {
         case 256:
-          opts_remove_dc_offset = 0;
-          break;
+            opts_remove_dc_offset = 0;
+            break;
         case 'N':
             opts_mode_n_center_hz = parse_hz(optarg);
             if (opts_mode_n_center_hz <= 0)
@@ -841,14 +746,14 @@ static void setup_lookup_tables_for_frequency_translation(int fs_kHz)
 
     for (size_t n = 0; n < n_max; n++)
     {
-        const float phi = (2. * M_PI * (ft_kHz * n)) / fs_kHz;
-        LUT_FREQUENCY_TRANSLATION_PLUS_COSINE[n] = cosf(phi);
-        LUT_FREQUENCY_TRANSLATION_PLUS_SINE[n] = -sinf(phi); // Minus sinf!
+        const double phi = (2.0 * M_PI * (double)(ft_kHz * n)) / (double)fs_kHz;
+        LUT_FREQUENCY_TRANSLATION_PLUS_COSINE[n] = (float)cos(phi);
+        LUT_FREQUENCY_TRANSLATION_PLUS_SINE[n] = (float)-sin(phi); // Minus sin!
     }
 }
 
 /* Positive frequencies shift: ft = +325kHz the signal will shift from 868.625M right to 868.95M.
-   Negative frequencies shift: ft = -325kHz the signal will shift from 868.625M right to 868.3M. */
+   Negative frequencies shift: ft = -325kHz the signal will shift from 868.625M left to 868.3M. */
 static void shift_freq_plus_minus325(float *iplus, float *qplus, float *iminus, float *qminus, int fs_kHz)
 {
     const int ft = 325;
@@ -867,7 +772,7 @@ static void shift_freq_plus_minus325(float *iplus, float *qplus, float *iminus, 
 
     // (i+Jq)*(x+Jz) =ix-qz + J(qx+iz) positive rotation
     // (i+Jq)*(x-Jz) =ix+qz + J(qx-iz) negative rotation
-    // ix, qz, qx, iz are the same for boths shifts so we reuse them
+    // ix, qz, qx, iz are the same for both shifts so we reuse them
     // totaling 4 mul and 4 sums instead of 8 mul 4 sum.
     // It works because iplus equals to iminus and qplus equals to qminus.
 
@@ -909,7 +814,6 @@ void t1_c1_signal_chain(float i_t1_c1, float q_t1_c1,
 
     // Post-filtering to prevent bit errors because of signal jitter.
     float delta_phi_t1_c1 = lp_fir_hamming_800kHz_100kHz_160kHz(_delta_phi_t1_c1);
-    //float delta_phi_t1_c1 = equalizer_t1_c1(_delta_phi_t1_c1, _delta_phi_t1_c1 >= 0.f ? 1.f : -1.f);
     //int16_t demodulated_signal = (INT16_MAX-1)*delta_phi_t1_c1;
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out2_t1_c1);
 
@@ -1024,7 +928,6 @@ void s1_signal_chain(float i_s1, float q_s1,
 
     // Post-filtering to prevent bit errors because of signal jitter.
     float delta_phi_s1 = lp_fir_hamming_800kHz_32kHz_36kHz(_delta_phi_s1);
-    //float delta_phi_s1 = equalizer_s1(_delta_phi_s1, _delta_phi_s1 >= 0.f ? 1.f : -1.f);
     //int16_t demodulated_signal = (INT16_MAX-1)*delta_phi_s1;
     //fwrite(&demodulated_signal, sizeof(demodulated_signal), 1, demod_out2_s1);
 
@@ -1276,25 +1179,14 @@ int main(int argc, char *argv[])
                     //shift_freq_plus_minus325(&i_s1_unfilt, &q_s1_unfilt, &i_t1_c1_unfilt, &q_t1_c1_unfilt, fs_kHz); // Just to test T1/C1 at 869.275M.
                 }
 
-                // Low-Pass-Filtering before decimation is necessary, to ensure
-                // that i and q signals don't contain frequencies above new sample
-                // rate. Moving average can be viewed as a low pass filter.
+                // Low-pass filtering before decimation is necessary, to ensure that
+                // the i and q signals don't contain frequencies above half the new
+                // sample rate. A moving average can be viewed as a low-pass filter.
                 mavgi_update(i_t1_c1_unfilt, &moving_average_t1_c1[0]);
                 mavgi_update(q_t1_c1_unfilt, &moving_average_t1_c1[1]);
 
-                #if 0
-                equalizer_complex_t1_c1(&i_t1_c1, &q_t1_c1);
-                #endif
-
-                // Low-Pass-Filtering before decimation is necessary, to ensure
-                // that i and q signals don't contain frequencies above new sample
-                // rate. Moving average can be viewed as a low pass filter.
                 mavgi_update(i_s1_unfilt, &moving_average_s1[0]);
                 mavgi_update(q_s1_unfilt, &moving_average_s1[1]);
-
-                #if 0
-                equalizer_complex_s1(&i_s1, &q_s1); // FIXME: Function does not exist.
-                #endif
 
                 ++decimation_rate_index;
                 if (decimation_rate_index < opts_decimation_rate) continue;
