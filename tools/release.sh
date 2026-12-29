@@ -97,10 +97,9 @@ prepare_work() {
     rm -f "$OUT"/*.deb "$OUT"/*.tar.gz "$OUT"/*.zip "$OUT"/SHA256SUMS
     git archive HEAD | tar -x -C "$WORK/src"
 
-    # Licence text for the archives: the header of rtl_wmbus.c.
-    sed -n '1,/^ \*\//p' rtl_wmbus.c \
-        | sed -e 's#^/\*-##' -e 's#^ \*/##' -e 's#^ \* \?##' \
-        | sed '/./,$!d' > "$WORK/LICENSE.txt"
+    # Licence text for the archives.
+    [ -f LICENSE ] || die "no LICENSE file"
+    cp LICENSE "$WORK/LICENSE.txt"
 }
 
 # The version comes from the tag, not from git: BRANCH= keeps the branch name out of it,
