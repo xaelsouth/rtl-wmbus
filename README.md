@@ -318,7 +318,7 @@ seen a valid frame on channels b and f yet.
 
 ## License
 
-Copyright (c) 2015-2026 <xael.south@yandex.com>
+Copyright (c) 2017-2026 <xael.south@yandex.com>
 
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions
 are met:
