@@ -47,7 +47,12 @@ make release # (-O3 optimized version, without any debugging options)
 make pi1 # (Raspberry Pi optimized version, without any debugging options, will build on RasPi1) only
 ```
 
-Before building Android version the SDK and NDK have to be installed. See androidbuild.bat for how to build and install.
+A prebuilt Android binary (arm64, Android 6.0 or later) comes with each release on GitHub. To install it with adb (shared storage such as /sdcard does not allow running programs):
+
+```sh
+adb push rtl_wmbus /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/rtl_wmbus
+```
 
 For Windows users:
 
@@ -102,7 +107,7 @@ Carrier-frequency given at "-f" must be set properly. With my DVB-T-Receiver I h
 
 See samples/rtlsdr_868.950M_1M6_samples2.cu8 for an example of two T1 mode devices.
 
-On Android the driver must be started first with options given above. I/Q-data goes to a port which is to be set in the driver settings. Use get_net to get I/Q-data into rtl_wmbus.
+On Android the driver must be started first with options given above. I/Q-data goes to a port which is to be set in the driver settings. Pipe it into rtl_wmbus, e.g. `nc localhost 1234 | ./rtl_wmbus` in Termux.
 
 The output data is semicolon separated and the meaning of the columns are:
 
