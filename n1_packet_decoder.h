@@ -89,9 +89,11 @@
 #define N_MAX(a, b)             ((a) > (b) ? (a) : (b))
 #define N_SPB_MAX               N_MAX(N_CEIL_DIV(N_STAGE2_RATE_4K8, (unsigned)N_BITRATE_4K8), \
                                       N_CEIL_DIV(N_STAGE2_RATE_2K4, (unsigned)N_BITRATE_2K4))
-#define N_SMEAR(v)              ((v) | ((v) >> 1) | ((v) >> 2) | ((v) >> 4) | ((v) >> 8) | ((v) >> 16))
+#define N_OR_SHIFT(v, s)        ((v) | ((v) >> (s)))
+#define N_SMEAR(v)              N_OR_SHIFT(N_OR_SHIFT(N_OR_SHIFT(N_OR_SHIFT(N_OR_SHIFT(v, 1), 2), 4), 8), 16)
 #define N_POW2_CEIL(x)          (N_SMEAR((x) - 1u) + 1u)
 #define N_XHIST                 N_POW2_CEIL((N_SYNC_WINDOW_BITS + 1u) * N_SPB_MAX)
+_Static_assert((N_XHIST & (N_XHIST - 1u)) == 0u, "N_XHIST must be a power of 2 (index mask)");
 
 struct n_channel
 {
