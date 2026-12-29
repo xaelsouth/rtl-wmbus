@@ -17,7 +17,7 @@ int make_time_string(char* timestamp, size_t timestamp_size)
 
 #if WINDOWS_BUILD
     time_t now;
-    if (time(&now) == NULL)
+    if (time(&now) == (time_t)-1)
         return -1;
 
     struct tm* timeinfo = gmtime(&now);
