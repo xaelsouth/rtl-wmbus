@@ -240,7 +240,7 @@ during the sync word and the first part of the payload. It is replaced by an est
 word is detected until the packet ends.
 
 The same is done for S1 (24 symbols). S1's run length algorithm still gets the old continuous high-pass,
-because without it the only S1 recording (2 packets) loses one; the T1/C1 run length algorithm gets none.
+because without it S1 loses packets; the T1/C1 run length algorithm gets none.
 Both are controlled by the same switch.
 
 **To be improved: no frequency correction before the channel filter.** The DC offset removal

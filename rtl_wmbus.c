@@ -1080,10 +1080,6 @@ int main(int argc, char *argv[])
 
     FILE *input = stdin;
     //input = fopen("samples/samples2.bin", "rb");
-    //input = fopen("samples/kamstrup.bin", "rb");
-    //input = fopen("samples/c1_mode_b.bin", "rb");
-    //input = fopen("samples/t1_c1a_mixed.bin", "rb");
-    //input = fopen("rtlsdr_868.95M_1M6_amiplus_notdecoded.bin.002", "rb");
     //input = get_net("localhost", 14423);
 
     if (input == NULL)
